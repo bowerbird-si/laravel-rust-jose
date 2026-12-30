@@ -51,11 +51,30 @@ if (($argv[1]??'')==='verify') {
 $f=new JWKFactory();
 $rsa=$f->rsa(2048);
 $ec=$f->ec('P-256');
-$sign=['HS256','HS384','HS512','RS256','RS384','RS512','PS256','PS384','PS512','ES256','ES384','ES512','Ed25519','Ed448','ML-DSA-44','ML-DSA-65','ML-DSA-87'];
+$sign=['HS256','HS384','HS512','RS256','RS384','RS512','PS256','PS384','PS512','ES256','ES384','ES512','ES256K','Ed25519','Ed448','ML-DSA-44','ML-DSA-65','ML-DSA-87'];
 $wrap=['dir','RSA-OAEP','RSA-OAEP-256','ECDH-ES'];
 foreach ([128,192,256] as $i=>$size) {
     array_push($wrap,"A{$size}KW","A{$size}GCMKW","ECDH-ES+A{$size}KW",'PBES2-HS'.[256,384,512][$i]."+A{$size}KW");
 }
+// PHP accepts both halves of the ES256K S range. Exercise both with
+// ordinary signatures from the provider, always using fixed 64-byte JOSE form.
+$key=$f->ec('secp256k1')->all();
+$seen=[];
+for ($i=0; $i<128 && count($seen)<2; $i++) {
+    $row=['id'=>"ES256K/range/$i",'alg'=>'ES256K','key'=>$key,'enc'=>'','format'=>0,
+          'payload'=>'range','unencoded'=>false,'detached'=>false];
+    $token=exchange($row);
+    $signature=base64_decode(strtr(explode('.', $token)[2], '-_', '+/'), true);
+    if (strlen($signature)!==64 || !exchange($row,$token)) {
+        throw new RuntimeException('Unexpected ES256K signature');
+    }
+    $upper=strcmp(bin2hex(substr($signature,32)), '7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0')>0;
+    if (!isset($seen[(int)$upper])) {
+        echo json_encode($row+['token'=>$token,'accept'=>true],JSON_THROW_ON_ERROR),"\n";
+        $seen[(int)$upper]=true;
+    }
+}
+if (count($seen)!==2) {throw new RuntimeException('Expected both ES256K ranges');}
 $skipped=[];
 for ($i=0;$i<2400; $i++) {
     $alg=($i<3*count($sign))?$sign[intdiv($i,3)]:($i<3*(count($sign)+count($wrap)*6)?$wrap[intdiv($i-3*count($sign),18)]:$sign[intdiv($i,3)%3]);
@@ -66,7 +85,8 @@ for ($i=0;$i<2400; $i++) {
     try {
         $key=match(true) {
             str_starts_with($alg,'RS'),str_starts_with($alg,'PS')=>$rsa,
-            str_starts_with($alg,'ECDH'),$alg==='ES256'=>$ec,
+            str_starts_with($alg,'ECDH')=>$format===0 && $enc==='A128GCM'?$ec:$f->okp('X25519'),
+            $alg==='ES256'=>$ec,$alg==='ES256K'=>$f->ec('secp256k1'),
             $alg==='ES384'=>$f->ec('P-384'),$alg==='ES512'=>$f->ec('P-521'),
             str_starts_with($alg,'Ed')=>$f->okp($alg),
             str_starts_with($alg,'ML')=>$f->mldsa($alg),

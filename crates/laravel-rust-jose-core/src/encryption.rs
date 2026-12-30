@@ -17,12 +17,21 @@ impl Limits {
             return Err(Error::Count);
         }
         let first = keys[0];
-        if keys.iter().any(|k| {
-            k.usage != "enc" || k.alg != first.alg || k.content.as_deref().is_some_and(|v| v != content)
-        }) {
+        if keys
+            .iter()
+            .any(|k| k.usage != "enc" || k.content.as_deref().is_some_and(|v| v != content))
+        {
             return Err(Error::Key);
         }
         let enc = content.parse::<JweEncryption>()?;
+        if format == Format::General
+            && (keys
+                .iter()
+                .any(|k| k.alg.starts_with("PBES2") || k.alg != first.alg)
+                || keys.len() > 1 && (first.alg.starts_with("ECDH-") || first.alg.ends_with("GCMKW")))
+        {
+            return self.mixed(data, keys, content, aad);
+        }
         let mut h = JoseHeader::for_jwe(first.alg.parse()?, enc);
         let mut opts = JweEncryptOptions::new();
         if let Some(a) = aad {
@@ -58,7 +67,7 @@ impl Limits {
             }
         })
     }
-    fn message(&self, text: &str, index: usize) -> Result<flat::FlattenedJwe> {
+    fn message(&self, text: &str, index: usize) -> Result<Value> {
         if text.len() > self.bytes {
             return Err(Error::Size);
         }
@@ -75,11 +84,8 @@ impl Limits {
             if parts.len() != 5 {
                 return Err(Error::Token);
             }
-            if !parts[3].is_empty() {
-                json::protected(parts[0], false)?;
-                return Ok(flat::FlattenedJwe::from_compact(text)?);
-            }
-            let mut v = json!({"protected":parts[0],"iv":parts[2],"ciphertext":"","tag":parts[4]});
+
+            let mut v = json!({"protected":parts[0],"iv":parts[2],"ciphertext":parts[3],"tag":parts[4]});
             if !parts[1].is_empty() {
                 v["encrypted_key"] = json!(parts[1])
             }
@@ -131,6 +137,9 @@ impl Limits {
                 return Err(Error::Token);
             }
         }
+        Ok(d)
+    }
+    fn flattened(d: Value) -> Result<flat::FlattenedJwe> {
         if d["ciphertext"] == "" {
             // Empty GCM plaintext has a tag but no ciphertext. Preserve all
             // authenticated segments verbatim for the provider's AEAD check.
@@ -168,7 +177,11 @@ impl Limits {
         if key.usage != "enc" || key.content.as_deref().is_some_and(|v| v != content) {
             return Err(Error::Key);
         }
-        let msg = self.message(text, index)?;
+        let d = self.message(text, index)?;
+        if d["header"].get("alg").is_some() {
+            return self.open_mixed(&d, key, content, aad);
+        }
+        let msg = Self::flattened(d)?;
         let h = msg.peek_jose_header()?;
         if h.contains_key("zip")
             || h.get("kid")
@@ -211,7 +224,7 @@ impl Limits {
     }
     /// Open a PBES2 envelope under a bounded iteration policy.
     pub fn unprotect(&self, text: &str, password: &Password, alg: &str, content: &str) -> Result<Vec<u8>> {
-        let msg = self.message(text, 0)?;
+        let msg = Self::flattened(self.message(text, 0)?)?;
         let h = msg.peek_jose_header()?;
         if h.contains_key("zip") {
             return Err(Error::Token);

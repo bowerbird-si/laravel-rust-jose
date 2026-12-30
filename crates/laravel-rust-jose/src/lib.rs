@@ -26,6 +26,7 @@ mod tests {
 }
 
 pub use laravel_rust_jose_core::*;
+mod command;
 pub mod config;
 use laravel::{
     container::{Container, Registrar},
@@ -38,6 +39,13 @@ use serde_json::Value;
 pub struct Service(pub config::Config);
 impl ServiceProvider for Service {
     fn register(&self, app: &mut Registrar) {
+        app.commands().add::<command::Generate>();
+        app.commands().add::<command::GenerateSet>();
+        app.commands().add::<command::Load>();
+        app.commands().add::<command::Public>();
+        app.commands().add::<command::Rotate>();
+        app.commands().add::<command::Analyze>();
+        app.commands().add::<command::Thumbprint>();
         let profiles = self.clone();
         app.singleton(move |_: Container| {
             let service = profiles.clone();

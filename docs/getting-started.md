@@ -73,3 +73,22 @@ Load keys from your application's key store during startup. Set `management` and
 to verify.
 
 Read [Security](security.md) before accepting tokens from another service.
+
+
+## Manage keys with Artisan
+
+These commands are in the development version after 0.1.0. Rust builds need the OpenSSL development headers and pkg-config.
+
+Register the service provider, then run these commands in the application directory. Keep private files outside the web root and source control.
+
+```sh
+artisan jose:generate --alg ES256K --kid orders --output orders.json
+artisan jose:public --alg ES256K --input orders.json
+artisan jose:thumbprint --alg ES256K --input orders.json
+artisan jose:generate-set --alg ES256K --kid orders --count 2 --output set.json
+artisan jose:rotate --alg ES256K --kid next --count 2 --input set.json --output next.json
+artisan jose:analyze --input next.json
+artisan jose:load --alg ES256K --kid imported --input key.pem --output imported.json
+```
+
+File output uses mode 0600 on Unix. Supply `--force` to replace an existing file. The same algorithm applies to all entries during rotation. Choose `--bits 255` for X25519 agreement. Analyze the set for mixed material and individual keys for parameter diagnostics.

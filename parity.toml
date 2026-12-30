@@ -60,13 +60,13 @@ tests = ["crates/laravel-rust-jose-core/tests/flows.rs::policy"]
 id = "analysis"
 upstream = "Key and key set analyzers"
 status = "diverged"
-reason = "Set analysis reports absent and repeated IDs. The PHP analyzer catalog and password strength scoring are unavailable."
+reason = "Key analysis omits zxcvbn password scoring. Ed25519 diagnostics check encoding and small order without requiring the optional sodium subgroup test."
 
 [[ability]]
 id = "files"
 upstream = "PEM, DER, X.509, PKCS#8 and PKCS#12"
 status = "diverged"
-reason = "Use PEM, DER or X.509. Convert PKCS#12 in a separate key provisioning step."
+reason = "PKCS#12 import accepts visible certificate bags with a separately encrypted private key."
 
 [[ability]]
 id = "remote"
@@ -90,8 +90,8 @@ core = true
 [[ability]]
 id = "extended"
 upstream = "ES256K, Ed25519, Ed448 and ML-DSA"
-status = "diverged"
-reason = "The provider supports Ed448 and ML-DSA but has no ES256K JOSE identifier."
+status = "covered"
+tests = ["crates/laravel-rust-jose-core/tests/coverage.rs::curves"]
 
 [[ability]]
 id = "serialize"
@@ -140,7 +140,7 @@ tests = ["crates/laravel-rust-jose-core/tests/exchange.rs::exchange"]
 id = "recipients"
 upstream = "JWE compact, flattened, general, external AAD and multiple recipients"
 status = "diverged"
-reason = "Multiple recipients must share one key management algorithm. ECDH, GCM key wrap and PBES2 require one recipient."
+reason = "Select a recipient by index and supply matching external AAD."
 
 [[ability]]
 id = "headers"
@@ -165,7 +165,7 @@ tests = ["crates/laravel-rust-jose/tests/service.rs::nested"]
 id = "commands"
 upstream = "Key management console commands"
 status = "diverged"
-reason = "Applications manage key provisioning separately. The Symfony key management commands are omitted."
+reason = "Seven Artisan operations use JSON and require an output path for private keys."
 
 [[ability]]
 id = "bundle"

@@ -15,6 +15,9 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+curve25519-dalek = "5.1"
+josekit = "0.10.4"
+openssl = "0.10"
 jose-rs = { version = "0.14", default-features = false, features = ["rsa-oaep", "post-quantum"] }
 serde_json = { version = "1", features = ["raw_value", "arbitrary_precision"] }
 serde = "1"

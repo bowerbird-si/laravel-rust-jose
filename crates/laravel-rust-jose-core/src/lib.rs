@@ -6,9 +6,16 @@ pub use jose_rs::{Password, jwk};
 use jwk::Jwk;
 use serde_json::{Value, json};
 mod claims;
+mod command;
+pub use command::KeyCommand;
+mod analyze;
+mod pfx;
+pub use analyze::analyze_json;
 mod json;
 pub use claims::Claims;
 mod encryption;
+mod extended;
+mod mixed;
 
 /// Errors are safe to match without inspecting provider messages.
 #[derive(Debug, thiserror::Error)]
@@ -60,9 +67,9 @@ pub struct Key {
 impl Key {
     /// Pin a JWK to an allowed algorithm, preserving existing key restrictions.
     pub fn bind(mut jwk: Jwk, alg: &str) -> Result<Self> {
-        let usage = if alg != "none" && alg.parse::<JwsAlgorithm>().is_ok() {
+        let usage = if alg == "ES256K" || alg != "none" && alg.parse::<JwsAlgorithm>().is_ok() {
             "sig"
-        } else if alg.parse::<JweAlgorithm>().is_ok() && !alg.starts_with("PBES2") && alg != "RSA1_5" {
+        } else if alg.parse::<JweAlgorithm>().is_ok() && alg != "RSA1_5" {
             "enc"
         } else {
             return Err(Error::Key);
@@ -72,6 +79,7 @@ impl Key {
             "oct" => {
                 let len = base64url::decode(jwk.k.as_deref().ok_or(Error::Key)?)?.len();
                 match alg {
+                    a if a.starts_with("PBES2") => len >= 16,
                     "HS256" => len >= 32,
                     "HS384" => len >= 48,
                     "HS512" => len >= 64,
@@ -92,7 +100,7 @@ impl Key {
             "EC" => {
                 matches!(
                     (alg, curve),
-                    ("ES256", "P-256") | ("ES384", "P-384") | ("ES512", "P-521")
+                    ("ES256K", "secp256k1") | ("ES256", "P-256") | ("ES384", "P-384") | ("ES512", "P-521")
                 ) || alg.starts_with("ECDH-ES") && matches!(curve, "P-256" | "P-384" | "P-521")
             }
             "OKP" => {
@@ -106,6 +114,9 @@ impl Key {
             }
             _ => false,
         };
+        if alg == "Ed448" && analyze::small_ed448(base64url::decode(jwk.x.as_deref().ok_or(Error::Key)?)?) {
+            return Err(Error::Key);
+        }
         if !compatible {
             return Err(Error::Key);
         }
@@ -141,7 +152,9 @@ impl Key {
                 }
             }
         }
-        if matches!(jwk.kty.as_str(), "RSA" | "EC") {
+        if alg == "ES256K" {
+            extended::validate(&jwk)?
+        } else if matches!(jwk.kty.as_str(), "RSA" | "EC" | "OKP") {
             let mut material = jwk.clone();
             material.alg = None;
             jwk::jwk_to_software_key(&material).map_err(|_| Error::Key)?;
@@ -321,7 +334,11 @@ impl Limits {
             } else {
                 jws::json::sign_flattened_with_jwk_opts
             };
-            let mut s = f(&k.jwk, data, &h, None, &opts)?;
+            let mut s = if k.alg == "ES256K" {
+                extended::sign(k, &h, data, o)?
+            } else {
+                f(&k.jwk, data, &h, None, &opts)?
+            };
             match o.format {
                 Format::Compact => {
                     let p = s.payload.unwrap_or_default();
@@ -402,7 +419,7 @@ impl Limits {
         };
         let h = json::protected(&msg.protected, true)?;
         let width = match key.alg.as_str() {
-            "ES256" => 64,
+            "ES256" | "ES256K" => 64,
             "ES384" => 96,
             "ES512" => 132,
             _ => 0,
@@ -424,8 +441,11 @@ impl Limits {
         {
             return Err(Error::Token);
         }
-        let p =
-            jws::json::verify_flattened_with_jwk_opts(&key.jwk, &msg, detached, &jws::VerifyOptions::new())?;
+        let p = if key.alg == "ES256K" {
+            extended::verify(key, &msg, detached, h["b64"] == false)?
+        } else {
+            jws::json::verify_flattened_with_jwk_opts(&key.jwk, &msg, detached, &jws::VerifyOptions::new())?
+        };
         if p.len() > self.plaintext {
             return Err(Error::Size);
         }

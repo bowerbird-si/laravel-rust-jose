@@ -260,7 +260,13 @@ fn outside_field(curve: &str, x: &[u8], y: &[u8]) -> Result<bool> {
         }
         _ => return Err(Error::Key),
     };
-    let p = openssl::bn::BigNum::from_hex_str(hex)?.to_vec();
+    let p: Vec<u8> = hex
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| {
+            u8::from_str_radix(std::str::from_utf8(pair).map_err(|_| Error::Key)?, 16).map_err(|_| Error::Key)
+        })
+        .collect::<Result<_>>()?;
     Ok(x >= p.as_slice() || y >= p.as_slice())
 }
 // Encodings listed by OKPKey in web-token/jwt-library, ignoring the sign bit.

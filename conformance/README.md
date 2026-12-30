@@ -31,3 +31,7 @@ Use a private working directory and restrict output to its owner. The exchange p
 4. Redirect the resulting file with suffix `.rust` or `.go` into `php conformance/php/exchange.php verify`. Remove the files after the run.
 
 The deterministic vectors use the RFC 7517 symmetric keys with RFC 7515 Appendix A.1, RFC 7516 Appendix A.3 and RFC 7797 section 4.2. Other cases cover RFC 7518 Appendix C, RFC 7520 section 4.4, RFC 7638 section 3.1 and RFC 8037 Appendix A.
+
+## Key files
+
+Run `sh conformance/key-files.sh` from the repository root with OpenSSL 3 and its legacy provider. It creates temporary keys, exercises the default and legacy PKCS#12 exports, and removes the files on exit.

@@ -86,3 +86,54 @@ async fn verifies_tokens_from_another_service() {
     }
     app.get("/api/orders").await.assert_unauthorized();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn artisan_key_files() {
+    use laravel::testing::MakesConsoleRequests;
+    use std::os::unix::fs::PermissionsExt;
+    let app = Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(Service::default());
+        })
+        .create();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().display();
+    let run = |cmd: &str| app.command(&format!("jose:{cmd} --alg Ed25519"));
+    let generate = format!("generate --kid a --output {path}/one");
+    run(&generate).await.assert_successful();
+    run(&generate).await.assert_failed();
+    run(&format!("{generate} --force")).await.assert_successful();
+    run(&format!("generate-set --kid a --count 2 --output {path}/set"))
+        .await
+        .assert_successful();
+    run(&format!(
+        "rotate --kid b --count 2 --input {path}/set --output {path}/set --force"
+    ))
+    .await
+    .assert_successful();
+    for op in ["public", "thumbprint", "analyze"] {
+        run(&format!("{op} --input {path}/one"))
+            .await
+            .assert_successful()
+            .assert_output_missing("\"d\":");
+    }
+    let pem = jwk::public_pem_from_jwk(&jwk::generate_ed25519().unwrap().to_public_jwk()).unwrap();
+    std::fs::write(dir.path().join("key.pem"), pem).unwrap();
+    run(&format!(
+        "load --kid c --input {path}/key.pem --output {path}/loaded"
+    ))
+    .await
+    .assert_successful();
+    for name in ["one", "set", "loaded"] {
+        assert_eq!(
+            std::fs::metadata(dir.path().join(name))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+}

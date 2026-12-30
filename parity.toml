@@ -66,7 +66,7 @@ reason = "Key analysis omits zxcvbn password scoring. Ed25519 diagnostics check 
 id = "files"
 upstream = "PEM, DER, X.509, PKCS#8 and PKCS#12"
 status = "diverged"
-reason = "PKCS#12 import accepts visible certificate bags with a separately encrypted private key."
+reason = "PKCS#12 import requires an authenticated store with one key and bounded derivation counts."
 
 [[ability]]
 id = "remote"
@@ -140,7 +140,7 @@ tests = ["crates/laravel-rust-jose-core/tests/exchange.rs::exchange"]
 id = "recipients"
 upstream = "JWE compact, flattened, general, external AAD and multiple recipients"
 status = "diverged"
-reason = "Select a recipient by index and supply matching external AAD."
+reason = "PHP reads external AAD from the JWE. The caller must also supply the expected bytes here."
 
 [[ability]]
 id = "headers"

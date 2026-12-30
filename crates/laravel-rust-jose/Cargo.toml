@@ -18,6 +18,7 @@ authors.workspace = true
 laravel-rust-jose-core = { version = "0.1.0", path = "../laravel-rust-jose-core" }
 laravel-rust = { version = "0.7", default-features = false }
 serde_json = "1"
+tempfile = "3"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

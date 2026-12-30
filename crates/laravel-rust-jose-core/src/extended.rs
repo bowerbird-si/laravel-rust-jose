@@ -1,111 +1,114 @@
 use super::*;
-use josekit::{
-    jwk::KeyPair,
-    jws::{ES256K, JwsSigner, JwsVerifier},
+use k256::ecdsa::{
+    Signature, SigningKey, VerifyingKey,
+    signature::{Signer, Verifier},
 };
-use openssl::{bn::BigNumContext, ec::EcKeyRef, ec::PointConversionForm, nid::Nid, pkey::HasPublic};
-
-impl From<josekit::JoseError> for Error {
-    fn from(_: josekit::JoseError) -> Self {
-        Error::Token
-    }
+use pkcs8::{
+    DecodePrivateKey, DecodePublicKey,
+    der::{Decode, asn1::OctetStringRef},
+};
+fn secret(j: &Jwk) -> Result<SigningKey> {
+    SigningKey::from_slice(&base64url::decode(j.d.as_deref().ok_or(Error::Key)?)?).map_err(|_| Error::Key)
 }
-impl From<openssl::error::ErrorStack> for Error {
-    fn from(_: openssl::error::ErrorStack) -> Self {
-        Error::Key
+fn verifier(j: &Jwk) -> Result<VerifyingKey> {
+    let mut bytes = vec![4];
+    for field in [&j.x, &j.y] {
+        let coordinate = base64url::decode(field.as_deref().ok_or(Error::Key)?)?;
+        if coordinate.len() != 32 {
+            return Err(Error::Key);
+        }
+        bytes.extend(coordinate)
     }
+    VerifyingKey::from_sec1_bytes(&bytes).map_err(|_| Error::Key)
 }
-fn public<T: HasPublic>(ec: &EcKeyRef<T>) -> Result<Jwk> {
-    if ec.group().curve_name() != Some(Nid::SECP256K1) {
-        return Err(Error::Key);
-    }
-    ec.check_key()?;
-    let mut ctx = BigNumContext::new()?;
-    let b = ec
-        .public_key()
-        .to_bytes(ec.group(), PointConversionForm::UNCOMPRESSED, &mut ctx)?;
-    if b.len() != 65 {
-        return Err(Error::Key);
-    }
+fn public(key: &VerifyingKey) -> Result<Jwk> {
+    let point = key.to_sec1_point(false);
+    let b = point.as_bytes();
     Ok(serde_json::from_value(
         json!({"kty":"EC","crv":"secp256k1","x":base64url::encode(&b[1..33]),"y":base64url::encode(&b[33..])}),
     )?)
 }
-pub(super) fn provider(j: &Jwk) -> Result<josekit::jwk::Jwk> {
-    Ok(josekit::jwk::Jwk::from_bytes(serde_json::to_vec(j)?)?)
+fn pair(key: &SigningKey) -> Result<Jwk> {
+    let mut j = public(key.verifying_key())?;
+    j.d = Some(base64url::encode(&key.to_bytes()));
+    Ok(j)
 }
 pub(super) fn validate(j: &Jwk) -> Result<()> {
-    let mut copy = j.clone();
-    copy.key_ops = None;
-    let key = provider(&copy)?;
-    ES256K.verifier_from_jwk(&key)?;
-    if j.d.is_some() {
-        let pair = josekit::jwk::alg::ec::EcKeyPair::from_jwk(&key)?;
-        let parsed = openssl::pkey::PKey::private_key_from_pem(&pair.to_pem_private_key())?;
-        let ec = parsed.ec_key()?;
-        let actual = public(&ec)?;
-        if actual.x != j.x || actual.y != j.y {
-            return Err(Error::Key);
-        }
+    let p = verifier(j)?;
+    if j.d.is_some() && secret(j)?.verifying_key() != &p {
+        return Err(Error::Key);
     }
     Ok(())
 }
+fn x25519(b: &[u8]) -> Result<Option<Jwk>> {
+    let oid = pkcs8::ObjectIdentifier::new_unwrap("1.3.101.110");
+    let (x, d) = if let Ok(info) = pkcs8::PrivateKeyInfoRef::from_der(b) {
+        if info.algorithm.oid != oid {
+            return Ok(None);
+        }
+        if info.algorithm.parameters.is_some() {
+            return Err(Error::Key);
+        }
+        let seed = <&OctetStringRef>::from_der(info.private_key.as_bytes()).map_err(|_| Error::Key)?;
+        let bytes: [u8; 32] = seed.as_bytes().try_into().map_err(|_| Error::Key)?;
+        let secret = x25519_dalek::StaticSecret::from(bytes);
+        (
+            x25519_dalek::PublicKey::from(&secret).to_bytes().to_vec(),
+            Some(base64url::encode(&bytes)),
+        )
+    } else if let Ok(info) = pkcs8::spki::SubjectPublicKeyInfoRef::from_der(b) {
+        if info.algorithm.oid != oid {
+            return Ok(None);
+        }
+        if info.algorithm.parameters.is_some() {
+            return Err(Error::Key);
+        }
+        (
+            info.subject_public_key.as_bytes().ok_or(Error::Key)?.to_vec(),
+            None,
+        )
+    } else {
+        return Ok(None);
+    };
+    let mut j: Jwk = serde_json::from_value(json!({"kty":"OKP","crv":"X25519","x":base64url::encode(&x)}))?;
+    j.d = d;
+    Ok(Some(j))
+}
 impl Key {
-    /// Generate a secp256k1 signing key, like JWKFactory::ec.
+    /// Generate a secp256k1 signing key.
     pub fn secp256k1(kid: &str) -> Result<Self> {
-        let pair = ES256K.generate_key_pair()?;
-        let mut j: Jwk = serde_json::from_value(serde_json::to_value(pair.to_jwk_key_pair())?)?;
+        let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+        getrandom::fill(bytes.as_mut()).map_err(|_| Error::Key)?;
+        let mut j = pair(&SigningKey::from_slice(bytes.as_ref()).map_err(|_| Error::Key)?)?;
         j.kid = Some(kid.into());
         Self::bind(j, "ES256K")
     }
-    /// Read a PEM or DER key under a chosen algorithm, like JWKFactory::createFromKeyFile.
+    /// Import a PEM or DER key under a chosen algorithm.
     pub fn parse_key(b: &[u8], kid: &str, alg: &str) -> Result<Self> {
         if b.len() > 65536 {
             return Err(Error::Size);
         }
-        use openssl::pkey::{Id, PKey};
-        let raw = if alg == "Ed448" || alg.starts_with("ECDH-ES") {
-            let (id, public, secret) = if let Ok(p) =
-                PKey::private_key_from_pem_passphrase(b, b"").or_else(|_| PKey::private_key_from_der(b))
-            {
-                if matches!(p.id(), Id::ED448 | Id::X25519) {
-                    (p.id(), p.raw_public_key()?, Some(p.raw_private_key()?))
-                } else {
-                    (p.id(), vec![], None)
-                }
-            } else {
-                let p = PKey::public_key_from_pem(b).or_else(|_| PKey::public_key_from_der(b))?;
-                (p.id(), p.raw_public_key().unwrap_or_default(), None)
-            };
-            if matches!(id, Id::ED448 | Id::X25519) {
-                let curve = if id == Id::ED448 { "Ed448" } else { "X25519" };
-                let mut j: Jwk =
-                    serde_json::from_value(json!({"kty":"OKP","crv":curve,"x":base64url::encode(&public)}))?;
-                j.d = secret.map(|b| base64url::encode(&b));
-                Some(j)
-            } else {
-                None
-            }
+        let der;
+        let b = if b.starts_with(b"-----") {
+            der = zeroize::Zeroizing::new(pem_rfc7468::decode_vec(b).map_err(|_| Error::Key)?.1);
+            der.as_slice()
         } else {
-            None
+            b
         };
-        let mut key = if let Some(j) = raw {
-            j
-        } else if alg == "ES256K" {
-            if let Ok(p) =
-                PKey::private_key_from_pem_passphrase(b, b"").or_else(|_| PKey::private_key_from_der(b))
-            {
-                let ec = p.ec_key()?;
-                let mut j = public(&ec)?;
-                j.d = Some(base64url::encode(&ec.private_key().to_vec_padded(32)?));
-                j
+        let mut key = if alg == "ES256K" {
+            if let Ok(k) = k256::SecretKey::from_pkcs8_der(b).or_else(|_| k256::SecretKey::from_sec1_der(b)) {
+                pair(&SigningKey::from(k))?
             } else {
-                let p = PKey::public_key_from_pem(b).or_else(|_| PKey::public_key_from_der(b))?;
-                let ec = p.ec_key()?;
-                public(&ec)?
+                public(&VerifyingKey::from_public_key_der(b).map_err(|_| Error::Key)?)?
             }
-        } else if b.starts_with(b"-----") {
-            jwk::jwk_from_pem(std::str::from_utf8(b).map_err(|_| Error::Key)?)?
+        } else if let Some(j) = x25519(b)? {
+            j
+        } else if alg == "Ed448" {
+            let id = kryptering::KeyAlgorithm::Ed448;
+            let k = kryptering::SoftwareKey::from_pkcs8_der(id, b)
+                .or_else(|_| kryptering::SoftwareKey::from_spki_der(id, b))
+                .map_err(|_| Error::Key)?;
+            jwk::software_key_to_jwk(&k)?
         } else {
             jwk::jwk_from_pkcs8_der(b)
                 .or_else(|_| jwk::jwk_from_spki_der(b))
@@ -127,8 +130,10 @@ fn input(h: &str, data: &[u8], raw: bool) -> Vec<u8> {
 }
 pub(super) fn sign(k: &Key, h: &JoseHeader, data: &[u8], o: &Signing) -> Result<jws::json::FlattenedJws> {
     let protected = base64url::encode(&serde_json::to_vec(h)?);
-    let signer = ES256K.signer_from_jwk(&provider(&k.jwk)?)?;
-    let signature = base64url::encode(&signer.sign(&input(&protected, data, o.unencoded))?);
+    let sig: Signature = secret(&k.jwk)?
+        .try_sign(&input(&protected, data, o.unencoded))
+        .map_err(|_| Error::Token)?;
+    let signature = base64url::encode(&sig.to_bytes());
     let payload = if o.detached {
         None
     } else if o.unencoded {
@@ -155,9 +160,26 @@ pub(super) fn verify(
         (Some(s), None) => base64url::decode(s)?,
         _ => return Err(Error::Token),
     };
-    ES256K.verifier_from_jwk(&provider(&k.jwk)?)?.verify(
-        &input(&msg.protected, &data, raw),
-        &base64url::decode(&msg.signature)?,
-    )?;
+    let sig = Signature::from_slice(&base64url::decode(&msg.signature)?).map_err(|_| Error::Token)?;
+    verifier(&k.jwk)?
+        .verify(&input(&msg.protected, &data, raw), &sig.normalize_s())
+        .map_err(|_| Error::Token)?;
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn verification_only() -> Result<()> {
+        let mut j = Key::secp256k1("a")?.jwk;
+        j.key_ops = Some(vec!["verify".into()]);
+        let k = Key::bind(j, "ES256K")?;
+        assert!(
+            Limits::default()
+                .sign(b"abc", &[&k], &Signing::default())
+                .is_err()
+        );
+        Ok(())
+    }
 }

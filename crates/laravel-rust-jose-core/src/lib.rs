@@ -5,10 +5,10 @@ use jose_rs::{JoseHeader, JweAlgorithm, JweEncryption, JwsAlgorithm, base64url, 
 pub use jose_rs::{Password, jwk};
 use jwk::Jwk;
 use serde_json::{Value, json};
-mod claims;
-mod command;
-pub use command::KeyCommand;
 mod analyze;
+mod claims;
+mod content;
+mod keyfile;
 mod pfx;
 pub use analyze::analyze_json;
 mod json;
@@ -21,6 +21,9 @@ mod mixed;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
+    /// Unrecognized password protection algorithm.
+    #[error("unsupported PKCS#12 protection algorithm")]
+    Protection,
     /// Failure reported by the injected client.
     #[error("key transport failed")]
     Transport(#[source] std::io::Error),
@@ -316,7 +319,13 @@ impl Limits {
         let mut doc = json!({});
         let mut sigs = Vec::new();
         for k in keys {
-            if k.usage != "sig" || k.alg == "EdDSA" {
+            if k.usage != "sig"
+                || k.alg == "EdDSA"
+                || k.jwk
+                    .key_ops
+                    .as_ref()
+                    .is_some_and(|ops| !ops.iter().any(|op| op == "sign"))
+            {
                 return Err(Error::Key);
             }
             let mut h = JoseHeader::new(&k.alg);
@@ -368,7 +377,13 @@ impl Limits {
         detached: Option<&[u8]>,
         typ: Option<&str>,
     ) -> Result<Vec<u8>> {
-        if key.usage != "sig" {
+        if key.usage != "sig"
+            || key
+                .jwk
+                .key_ops
+                .as_ref()
+                .is_some_and(|ops| !ops.iter().any(|op| op == "verify"))
+        {
             return Err(Error::Key);
         }
         if token.len() > self.bytes || detached.is_some_and(|p| p.len() > self.plaintext) {

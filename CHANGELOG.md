@@ -9,7 +9,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 ### Added
 
 - Sign and verify ES256K, manage Ed448 and X25519 keys and mix wrapping algorithms in general JWE.
-- Import password-protected PKCS#12 files with visible certificate bags.
+- Import PKCS#12 keys with an optional matching certificate, including encrypted certificate bags.
 - Inspect key and set diagnostics and manage keys through seven Artisan commands.
 
 ## [0.1.0] - 2026-12-30

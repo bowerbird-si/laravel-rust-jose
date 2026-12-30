@@ -59,40 +59,19 @@ fn files() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let p = Key::parse_key(&read(&format!("{curve}.pub"))?, "k", alg)?;
         assert_eq!(a.thumbprint()?, p.thumbprint()?);
     }
+    for (file, password) in [
+        ("legacy.p12", "example"),
+        ("nocerts.p12", "example"),
+        ("empty.p12", ""),
+    ] {
+        let (_, cert) = Key::pkcs12(&read(file)?, password, "k", "RS256")?;
+        assert_eq!(cert.is_none(), file == "nocerts.p12");
+    }
     Key::pkcs12(&read("test.p12")?, "example", "k", "RS256")?;
     assert!(Key::pkcs12(&read("test.p12")?, "wrong", "k", "RS256").is_err());
     assert!(Key::pkcs12(&read("limit.p12")?, "example", "k", "RS256").is_err());
     Ok(())
 }
-#[cfg(unix)]
-#[test]
-fn commands() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = std::env::temp_dir().join(format!("jose-command-{}", std::process::id()));
-    std::fs::create_dir(&dir)?;
-    let path = dir.join("set.json");
-    let mut cmd = KeyCommand {
-        alg: "ES256K",
-        bits: 256,
-        count: 2,
-        kid: "k",
-        force: false,
-        output: Some(&path),
-    };
-    cmd.execute("generate-set", b"")?;
-    assert!(cmd.execute("generate-set", b"").is_err());
-    assert_eq!(std::fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
-    cmd.force = true;
-    cmd.kid = "next";
-    cmd.execute("rotate", &std::fs::read(&path)?)?;
-    cmd.output = None;
-    let result = cmd.execute("public", &std::fs::read(&path)?)?.ok_or(Error::Key)?;
-    assert!(!result.contains("\"d\":"));
-    std::fs::remove_file(path)?;
-    std::fs::remove_dir(dir)?;
-    Ok(())
-}
-
 #[test]
 fn rfc8037_recipient() -> Result<()> {
     let k = Key::import(
@@ -123,6 +102,30 @@ fn curve_operations() -> Result<()> {
         )?;
         assert!(l.verify(&s, &p, 0, Some(b"abc"), None).is_err());
         l.verify(&s, &k, 0, Some(b"abc"), None)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_content() -> Result<()> {
+    let a = Key::generate("a", "A192GCMKW", 192)?;
+    let b = Key::generate("b", "ECDH-ES+A128KW", 255)?;
+    let c = Key::generate("c", "RSA-OAEP-256", 2048)?;
+    let keys = [&a, &b, &c];
+    let l = Limits::default();
+    for enc in [
+        "A128GCM",
+        "A192GCM",
+        "A256GCM",
+        "A128CBC-HS256",
+        "A192CBC-HS384",
+        "A256CBC-HS512",
+    ] {
+        let s = l.encrypt(b"test", &keys, enc, Format::General, Some(b"orders"))?;
+        for (i, key) in keys.iter().enumerate() {
+            assert_eq!(l.decrypt(&s, key, i, enc, Some(b"orders"))?, b"test");
+            assert!(l.decrypt(&s, key, i, enc, Some(b"other")).is_err());
+        }
     }
     Ok(())
 }

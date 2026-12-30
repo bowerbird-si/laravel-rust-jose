@@ -20,7 +20,7 @@ For encryption select dir, RSA-OAEP or RSA-OAEP-256, AES key wrap, AES-GCM key w
 
 - Laravel profiles require exp by default and accept compact tokens only. The core leaves exp optional. Expiration starts at the stated instant.
 - Key analysis omits zxcvbn password scoring. Ed25519 diagnostics check encoding and small order without requiring the optional sodium subgroup test.
-- PKCS#12 import accepts visible certificate bags with a separately encrypted private key.
+- PKCS#12 import requires an authenticated store with one key and bounded derivation counts.
 - The provider implements ephemeral ECDH-ES. Static ECDH-SS is unavailable.
 - Seven Artisan operations use JSON and require an output path for private keys.
 - Symfony services do not apply to Laravel.
@@ -28,7 +28,7 @@ For encryption select dir, RSA-OAEP or RSA-OAEP-256, AES key wrap, AES-GCM key w
 - Version 5 has no compression provider. Reject zip headers.
 - Only protected signing headers are accepted. Key references in tokens cannot initiate network requests.
 - Bind an allowed algorithm to each key instead of dynamically registering algorithms.
-- Select a recipient by index and supply matching external AAD.
+- PHP reads external AAD from the JWE. The caller must also supply the expected bytes here.
 
 ## Related packages
 
@@ -51,4 +51,4 @@ Claim numbers use serde_json arbitrary precision. Read numeric identifiers as de
 
 Use `ES256K` for secp256k1. Signatures have two 32-byte components as specified in [RFC 8812](https://www.rfc-editor.org/rfc/rfc8812#section-3.2). Verification accepts either S value as PHP does. Use `Ed448` for Ed448 signing. For X25519 choose `ECDH-ES` or a wrapped variant. Direct agreement and direct encryption require a single recipient. For several recipients select general JSON, choose a wrapping algorithm for each key and pass the recipient index to decryption.
 
-Use `Key::parse_key` for PEM, `Key::pkcs12` for password-protected DER, and `analyze_json` for a JWK or JWKS. For a password recipient in general JSON, use `Key::secret` with the PBES2 algorithm. The PKCS#12 reader accepts up to 64 KiB, a password of up to 1,024 bytes and at most 100,000 iterations per derivation. Export with `openssl pkcs12 -export -certpbe NONE` to keep the certificate bag visible. Verify certificate identity, dates and trust separately.
+Use `Key::parse_key` for PEM, `Key::pkcs12` for password-protected DER, and `analyze_json` for a JWK or JWKS. For a password recipient in general JSON, use `Key::secret` with the PBES2 algorithm. The PKCS#12 reader accepts up to 64 KiB, a password of up to 1,024 bytes (including an empty password), 100,000 iterations per derivation and 300,000 across the store. It reads PBES2 with AES-CBC and legacy 3DES or RC2 protection. The result includes a matching leaf certificate when present. Verify certificate identity, dates and trust separately.

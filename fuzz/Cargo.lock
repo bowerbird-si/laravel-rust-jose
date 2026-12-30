@@ -575,6 +575,7 @@ dependencies = [
  "elliptic-curve",
  "primeorder",
  "sha2",
+ "signature",
  "wnaf",
 ]
 
@@ -649,10 +650,26 @@ dependencies = [
 name = "laravel-rust-jose-core"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "aes-gcm",
+ "cbc",
+ "curve25519-dalek",
+ "getrandom",
+ "hmac",
  "jose-rs",
+ "k256",
+ "kryptering",
+ "pem-rfc7468",
+ "pkcs8",
+ "rc2",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2",
+ "subtle",
  "thiserror",
+ "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
@@ -924,6 +941,15 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rc2"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ceda21af1ae61033b63175653a1af86cae399d79cd03ca80ba347eb3a6c4a7fe"
+dependencies = [
+ "cipher",
+]
 
 [[package]]
 name = "rfc6979"

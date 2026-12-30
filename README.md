@@ -82,6 +82,9 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-jose/blob/main/docs
 <!-- /kit:counts -->
 
 <!-- kit:related -->
+## Related packages
+
+- [`laravel-go-jose`](https://github.com/bowerbird-si/laravel-go-jose): the Go version of this package.
 <!-- /kit:related -->
 
 ## Contributing

@@ -14,6 +14,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Import PKCS#12 keys with an optional matching certificate, including encrypted certificate bags.
 - Inspect key and set diagnostics and manage keys through seven Artisan commands.
 
+### Changed
+
+- Encrypting with additional data that is present but empty is an error. Leave it out instead.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

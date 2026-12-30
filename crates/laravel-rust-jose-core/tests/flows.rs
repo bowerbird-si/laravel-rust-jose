@@ -192,3 +192,28 @@ fn remote() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn recipients() -> Result<()> {
+    let l = Limits::default();
+    let first = Key::secret(&[1; 32], "one", "A256KW")?;
+    let second = Key::secret(&[2; 32], "two", "A256KW")?;
+    let token = l.encrypt(
+        b"paid",
+        &[&first, &second],
+        "A256GCM",
+        Format::General,
+        Some(b"orders"),
+    )?;
+    assert_eq!(
+        l.decrypt(&token, &second, 1, "A256GCM", Some(b"orders"))?,
+        b"paid"
+    );
+    assert!(l.decrypt(&token, &second, 0, "A256GCM", Some(b"orders")).is_err());
+    assert!(l.decrypt(&token, &second, 1, "A256GCM", Some(b"other")).is_err());
+    assert!(matches!(
+        Limits { recipients: 1, ..l }.decrypt(&token, &first, 0, "A256GCM", Some(b"orders")),
+        Err(Error::Count)
+    ));
+    Ok(())
+}

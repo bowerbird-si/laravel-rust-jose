@@ -54,6 +54,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Key {
     jwk: Jwk,
     alg: String,
+    content: Option<String>,
     usage: &'static str,
 }
 impl Key {
@@ -108,8 +109,42 @@ impl Key {
         if !compatible {
             return Err(Error::Key);
         }
+        let content = if alg == "dir"
+            && jwk
+                .alg
+                .as_deref()
+                .is_some_and(|v| v.parse::<JweEncryption>().is_ok())
+        {
+            jwk.alg.take()
+        } else {
+            None
+        };
         if jwk.alg.as_deref().is_some_and(|v| v != alg) || jwk.use_.as_deref().is_some_and(|v| v != usage) {
             return Err(Error::Key);
+        }
+        if jwk.kty == "RSA" {
+            let n = jwk.n.as_ref().ok_or(Error::Key)?;
+            if [&jwk.p, &jwk.q, &jwk.d, &jwk.dp, &jwk.dq, &jwk.qi, &jwk.e]
+                .into_iter()
+                .flatten()
+                .any(|v| v.len() > n.len())
+            {
+                return Err(Error::Key);
+            }
+            if let Some(ops) = &mut jwk.key_ops {
+                for op in ops {
+                    match op.as_str() {
+                        "decrypt" => *op = "unwrapKey".into(),
+                        "encrypt" => *op = "wrapKey".into(),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if matches!(jwk.kty.as_str(), "RSA" | "EC") {
+            let mut material = jwk.clone();
+            material.alg = None;
+            jwk::jwk_to_software_key(&material).map_err(|_| Error::Key)?;
         }
         jwk.alg = Some(alg.into());
         jwk.use_ = Some(usage.into());
@@ -117,6 +152,7 @@ impl Key {
             jwk,
             alg: alg.into(),
             usage,
+            content,
         })
     }
     /// Import a bounded JSON key, for example an RSA verification key.
@@ -124,7 +160,16 @@ impl Key {
         if text.len() > 1 << 20 {
             return Err(Error::Size);
         }
-        Self::bind(serde_json::from_value(json::read(text.as_bytes())?)?, alg)
+        let v = json::read(text.as_bytes())?;
+        if ["alg", "kid", "use"]
+            .iter()
+            .any(|name| v.get(*name).is_some_and(|v| !v.is_string()))
+            || v.get("key_ops")
+                .is_some_and(|ops| ops.as_array().is_none_or(Vec::is_empty))
+        {
+            return Err(Error::Key);
+        }
+        Self::bind(serde_json::from_value(v)?, alg)
     }
     /// Build an oct JWK from secret bytes. Use an empty ID to omit kid.
     pub fn secret(bytes: &[u8], kid: &str, alg: &str) -> Result<Self> {
@@ -150,7 +195,9 @@ impl Key {
         if !matches!(self.jwk.kty.as_str(), "RSA" | "EC" | "OKP" | "AKP") {
             return Err(Error::Key);
         }
-        Self::bind(self.jwk.to_public_jwk(), &self.alg)
+        let mut public = self.jwk.to_public_jwk();
+        public.key_ops = None;
+        Self::bind(public, &self.alg)
     }
 }
 /// A rotation-ordered JWK set.
@@ -315,6 +362,9 @@ impl Limits {
         }
         let msg: jws::json::FlattenedJws = if token.trim_start().starts_with('{') {
             let mut d: Value = json::read(token.as_bytes())?;
+            if d.get("header").is_some() || d.get("payload").is_some_and(|v| !v.is_string()) {
+                return Err(Error::Token);
+            }
             if d.get("signatures").is_some() {
                 if d.get("signature").is_some() || d.get("protected").is_some() {
                     return Err(Error::Token);
@@ -324,7 +374,7 @@ impl Limits {
                     return Err(Error::Count);
                 }
                 let mut s = a.get(index).ok_or(Error::Count)?.clone();
-                if !s.is_object() || s.get("payload").is_some() {
+                if !s.is_object() || s.get("header").is_some() || s.get("payload").is_some() {
                     return Err(Error::Token);
                 }
                 if let Some(p) = d.get("payload") {
@@ -350,7 +400,16 @@ impl Limits {
                 signature: s.into(),
             }
         };
-        let h: Value = json::read(&base64url::decode(&msg.protected)?)?;
+        let h = json::protected(&msg.protected, true)?;
+        let width = match key.alg.as_str() {
+            "ES256" => 64,
+            "ES384" => 96,
+            "ES512" => 132,
+            _ => 0,
+        };
+        if width != 0 && base64url::decode(&msg.signature)?.len() != width {
+            return Err(Error::Token);
+        }
         if msg.header.is_some()
             || h["alg"] != key.alg
             || typ.is_some_and(|t| h["typ"] != t)
@@ -431,18 +490,22 @@ impl Set {
         if keys.is_empty() || keys.len() > 128 {
             return Err(Error::Count);
         }
-        keys.iter()
-            .map(|value| {
-                if ["k", "d", "p", "q", "dp", "dq", "qi", "oth", "priv"]
-                    .iter()
-                    .any(|name| value.get(*name).is_some())
-                {
-                    return Err(Error::Key);
-                }
-                Key::import(&value.to_string(), alg)?.public()
-            })
-            .collect::<Result<Vec<_>>>()
-            .map(Self)
+        let mut result = Vec::new();
+        for value in keys {
+            if ["k", "d", "p", "q", "dp", "dq", "qi", "oth", "priv"]
+                .iter()
+                .any(|name| value.get(*name).is_some())
+            {
+                return Err(Error::Key);
+            }
+            if let Ok(k) = Key::import(&value.to_string(), alg) {
+                result.push(k)
+            }
+        }
+        if result.is_empty() {
+            return Err(Error::Key);
+        }
+        Ok(Self(result))
     }
     /// Report IDs that are absent or repeated in a rotating key set.
     pub fn analyze(&self) -> Vec<usize> {

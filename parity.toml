@@ -184,3 +184,9 @@ id = "compression"
 upstream = "JWE compression"
 status = "diverged"
 reason = "Version 5 has no compression provider. Reject zip headers."
+
+[[ability]]
+id = "expiration"
+upstream = "ExpirationTimeChecker and mandatory JWT claims"
+status = "diverged"
+reason = "Laravel profiles require exp by default and accept compact tokens only. The core leaves exp optional. Expiration starts at the stated instant."

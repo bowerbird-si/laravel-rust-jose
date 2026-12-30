@@ -6,6 +6,8 @@ pub type Config = BTreeMap<String, Profile>;
 /// Named application policy for the JOSE service.
 #[derive(Clone, Default)]
 pub struct Profile {
+    /// Permit tokens without exp. Present dates are always checked.
+    pub allow_missing_expiration: bool,
     /// Trusted keys only.
     pub keys: Set,
     /// JWS algorithm.

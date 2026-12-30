@@ -25,3 +25,29 @@ fn nested() -> Result<()> {
     assert_eq!(s.jwks("orders")?, serde_json::json!({"keys":[]}));
     Ok(())
 }
+
+#[test]
+fn expiration_policy() -> Result<()> {
+    let k = Key::secret(&[7; 32], "a", "HS256")?;
+    let p = Profile {
+        keys: Set(vec![k.clone()]),
+        signature: "HS256".into(),
+        ..Default::default()
+    };
+    let mut s = Service([("orders".into(), p)].into());
+    let token = s.sign("orders", "a", b"{}")?;
+    assert!(s.verify("orders", "a", &token, 1).is_err());
+    s.0.get_mut("orders").ok_or(Error::Key)?.allow_missing_expiration = true;
+    s.verify("orders", "a", &token, 1)?;
+    let flat = Limits::default().sign(
+        b"{}",
+        &[&k],
+        &Signing {
+            typ: Some("JWT".into()),
+            format: Format::Flattened,
+            ..Default::default()
+        },
+    )?;
+    assert!(s.verify("orders", "a", &flat, 1).is_err());
+    Ok(())
+}

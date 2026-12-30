@@ -170,8 +170,12 @@ fn limits() -> Result<()> {
 fn remote() -> Result<()> {
     let mut jwk = jwk::generate_ec("P-256")?;
     jwk.kid = Some("one".into());
+    jwk.key_ops = Some(vec!["sign".into()]);
     let k = Key::bind(jwk, "ES256")?;
     let data = Set(vec![k.clone()]).public_json()?;
+    assert!(!data.contains("key_ops"));
+    let data = data.replace("[{", r#"[{"kty":"other"},{"#);
+    assert!(Set::from_public_json(&data.replace("other", r#"other","d":"AA"#), "ES256").is_err());
     let set = Set::fetch("https://keys.example/jwks", Remote::Jku, "ES256", |_| {
         Ok(Box::new(std::io::Cursor::new(data)))
     })?;
@@ -215,5 +219,56 @@ fn recipients() -> Result<()> {
         Limits { recipients: 1, ..l }.decrypt(&token, &first, 0, "A256GCM", Some(b"orders")),
         Err(Error::Count)
     ));
+    Ok(())
+}
+
+#[test]
+fn numbers_and_names() -> Result<()> {
+    let c = Claims::default();
+    let m = c.validate(
+        br#"{"exp":1000.5,"nbf":1e3,"iat":-0,"amount":12.5,"id":18446744073709551617}"#,
+        1000,
+    )?;
+    assert_eq!(m["amount"], 12.5);
+    assert_eq!(m["id"].to_string(), "18446744073709551617");
+    for input in [
+        r#"{"a":{"x":1,"x":2}}"#,
+        r#"{"$serde_json::private::Number":"1"}"#,
+        r#"{"\u0024serde_json::private::RawValue":"1"}"#,
+    ] {
+        assert!(c.validate(input.as_bytes(), 0).is_err());
+    }
+    let max = format!("{{\"a\":[{}0]}}", "0,".repeat(4093));
+    c.validate(max.as_bytes(), 0)?;
+    assert!(c.validate(max.replace("[0", "[0,0").as_bytes(), 0).is_err());
+    Ok(())
+}
+
+#[test]
+fn direct_content() -> Result<()> {
+    let v = serde_json::json!({"kty":"oct","alg":"A256GCM","k":jose_rs::base64url::encode(&[7;32])});
+    let k = Key::import(&v.to_string(), "dir")?;
+    let l = Limits::default();
+    assert!(
+        l.encrypt(b"ok", &[&k], "A128CBC-HS256", Format::Compact, None)
+            .is_err()
+    );
+    let token = l.encrypt(b"ok", &[&k], "A256GCM", Format::Compact, None)?;
+    assert_eq!(l.decrypt(&token, &k, 0, "A256GCM", None)?, b"ok");
+    Ok(())
+}
+
+#[test]
+fn json_budget() -> Result<()> {
+    use std::time::{Duration, Instant};
+    let k = Key::secret(&[1; 32], "a", "dir")?;
+    let mut token = format!(
+        "{{\"protected\":\"e30\",\"header\":{{\"names\":[{}0]}}}}",
+        "0,".repeat(520000)
+    );
+    token.push_str(&" ".repeat((1 << 20) - token.len()));
+    let start = Instant::now();
+    assert!(Limits::default().decrypt(&token, &k, 0, "A256GCM", None).is_err());
+    assert!(start.elapsed() < Duration::from_secs(10));
     Ok(())
 }

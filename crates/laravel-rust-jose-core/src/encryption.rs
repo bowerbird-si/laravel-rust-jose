@@ -17,7 +17,9 @@ impl Limits {
             return Err(Error::Count);
         }
         let first = keys[0];
-        if keys.iter().any(|k| k.usage != "enc" || k.alg != first.alg) {
+        if keys.iter().any(|k| {
+            k.usage != "enc" || k.alg != first.alg || k.content.as_deref().is_some_and(|v| v != content)
+        }) {
             return Err(Error::Key);
         }
         let enc = content.parse::<JweEncryption>()?;
@@ -74,6 +76,7 @@ impl Limits {
                 return Err(Error::Token);
             }
             if !parts[3].is_empty() {
+                json::protected(parts[0], false)?;
                 return Ok(flat::FlattenedJwe::from_compact(text)?);
             }
             let mut v = json!({"protected":parts[0],"iv":parts[2],"ciphertext":"","tag":parts[4]});
@@ -104,6 +107,29 @@ impl Limits {
             }
         } else if index != 0 {
             return Err(Error::Count);
+        }
+        if ["unprotected", "signature", "signatures", "payload"]
+            .iter()
+            .any(|k| obj.contains_key(*k))
+        {
+            return Err(Error::Token);
+        }
+        let h = json::protected(d["protected"].as_str().ok_or(Error::Token)?, false)?;
+        if let Some(extra) = d.get("header") {
+            let names = extra.as_object().ok_or(Error::Token)?;
+            if names.is_empty()
+                || names.len() + h.as_object().ok_or(Error::Token)?.len() > 64
+                || names.keys().any(|k| {
+                    h.get(k).is_some()
+                        || !matches!(
+                            k.as_str(),
+                            "alg" | "kid" | "iv" | "tag" | "epk" | "apu" | "apv" | "p2c" | "p2s"
+                        )
+                })
+                || extra.get("kid").is_some_and(|v| !v.is_string())
+            {
+                return Err(Error::Token);
+            }
         }
         if d["ciphertext"] == "" {
             // Empty GCM plaintext has a tag but no ciphertext. Preserve all
@@ -139,7 +165,7 @@ impl Limits {
         content: &str,
         aad: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
-        if key.usage != "enc" {
+        if key.usage != "enc" || key.content.as_deref().is_some_and(|v| v != content) {
             return Err(Error::Key);
         }
         let msg = self.message(text, index)?;

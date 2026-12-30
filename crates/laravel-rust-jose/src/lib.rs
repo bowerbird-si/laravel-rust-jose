@@ -66,8 +66,15 @@ impl Service {
     pub fn verify(&self, name: &str, kid: &str, token: &str, now: i64) -> Result<Value> {
         let p = self.profile(name)?;
         let key = p.keys.select(Some(kid), "sig", &p.signature)?;
+        if token.trim_start().starts_with('{') {
+            return Err(Error::Token);
+        }
         let data = p.limits.verify(token, key, 0, None, Some("JWT"))?;
-        p.claims.validate(&data, now)
+        let claims = p.claims.validate(&data, now)?;
+        if !p.allow_missing_expiration && claims.get("exp").is_none() {
+            return Err(Error::Claims);
+        }
+        Ok(claims)
     }
     /// Encrypt application bytes as compact JWE.
     pub fn encrypt(&self, name: &str, kid: &str, data: &[u8]) -> Result<String> {
@@ -79,6 +86,9 @@ impl Service {
     pub fn decrypt(&self, name: &str, kid: &str, token: &str) -> Result<Vec<u8>> {
         let p = self.profile(name)?;
         let k = p.keys.select(Some(kid), "enc", &p.management)?;
+        if token.trim_start().starts_with('{') {
+            return Err(Error::Token);
+        }
         p.limits.decrypt(token, k, 0, &p.content, None)
     }
     /// Decrypt a nested token and verify the inner signature and claims.

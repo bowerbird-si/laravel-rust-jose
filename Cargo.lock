@@ -2237,6 +2237,7 @@ dependencies = [
  "laravel-rust",
  "laravel-rust-jose-core",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

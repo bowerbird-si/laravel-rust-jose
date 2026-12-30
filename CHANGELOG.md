@@ -1,11 +1,17 @@
 # Changelog
 
+All notable changes to this package. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow the package standards'
+versioning rules: while the version is `0.x`, a minor release may break, a patch never does.
+
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-30
 
 ### Added
 
-- Sign and encrypt compact and JSON messages, rotate keys and verify JWT claims.
-- Register named Laravel profiles and publish their public keys.
-
-- Require expiration by default in Laravel profiles and preserve numeric claims.
-- Bound JSON values and header names and filter public sets by algorithm.
+- Sign, verify, encrypt and decrypt compact and JSON messages.
+- Import, generate, rotate and publish JSON Web Keys.
+- Check issuer, audience, subject, dates and required claims of a JWT.
+- Named Laravel profiles with their own keys, algorithms and claim policy. Tokens need an
+  expiration unless a profile allows a missing one.

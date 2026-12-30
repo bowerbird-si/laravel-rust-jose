@@ -1,0 +1,19 @@
+tagline = "Sign, verify and encrypt tokens in Laravel for Rust."
+lead = "Exchange signed or encrypted data with another service. Bind every key to one algorithm, check JWT claims and rotate keys without breaking the tokens already issued."
+install = "cargo add laravel-rust-jose@0.1.0"
+
+[[feature]]
+title = "Signed tokens"
+text = "Check the signature, issuer, audience and expiration of a token from another service."
+
+[[feature]]
+title = "Encrypted messages"
+text = "Encrypt for one recipient or several, and nest a signed token inside."
+
+[[feature]]
+title = "Key rotation"
+text = "Add a new signing key, keep the previous one for verification and publish the public set."
+
+[[feature]]
+title = "Fixed algorithms"
+text = "Each key is bound to one algorithm. The token never chooses it."

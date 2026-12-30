@@ -23,6 +23,14 @@ trap 'rm -rf "$JOSE_FILES"' EXIT
     for curve in Ed448 X25519; do
         openssl genpkey -algorithm "$curve" -out "$curve.pem"
     done
+    for curve in secp256k1 Ed448; do
+        openssl req -new -x509 -key "$curve.pem" -subj /CN=test -out "$curve.crt"
+        for mode in default legacy; do
+            set --
+            if [ "$mode" = legacy ]; then set -- -legacy; fi
+            openssl pkcs12 -export "$@" -inkey "$curve.pem" -in "$curve.crt" -out "$curve-$mode.p12" -passout pass:example
+        done
+    done
     for curve in secp256k1 Ed448 X25519; do
         openssl pkey -in "$curve.pem" -pubout -out "$curve.pub"
     done

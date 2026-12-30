@@ -26,7 +26,7 @@ impl Key {
         let mut j = self.jwk.clone();
         if let Some(ops) = j.key_ops.take() {
             let allowed = if self.alg.starts_with("ECDH-") {
-                &["deriveBits", "deriveKey"][..]
+                &["deriveKey"][..]
             } else if self.alg.starts_with("RSA-") {
                 if write {
                     &["wrapKey", "encrypt"][..]
@@ -240,8 +240,18 @@ impl Limits {
             .as_object_mut()
             .ok_or(Error::Token)?
             .extend(r.as_object().ok_or(Error::Token)?.clone());
-        let cek = Zeroizing::new(k.transport(false, &mut merged, &wrapped, self.iterations)?);
+        // RFC 7516 section 11.5. Authenticate with a substitute CEK on unwrap failure.
+        let len = content.parse::<JweEncryption>()?.cek_size();
+        let fallback = Zeroizing::new(random(len)?);
+        let (cek, valid) = match k.transport(false, &mut merged, &wrapped, self.iterations) {
+            Ok(key) if key.len() == len => (Zeroizing::new(key), true),
+            Err(Error::Iterations) => return Err(Error::Iterations),
+            _ => (fallback, false),
+        };
         let b = content::open(content, &cek, &auth_data(d)?, &iv, &ciphertext, &tag)?;
+        if !valid {
+            return Err(Error::Token);
+        }
         if b.len() > self.plaintext {
             return Err(Error::Size);
         }

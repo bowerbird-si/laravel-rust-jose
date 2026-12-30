@@ -11,7 +11,7 @@ The framework-free core handles compact and JSON messages. The Laravel adapter s
 ## Quick start
 
 ```sh
-cargo add laravel-rust-jose@0.1.0
+cargo add laravel-rust-jose@0.2.0
 ```
 
 ```rust
@@ -77,7 +77,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-jose/blob/main/docs
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-27 tests · 9 PHP fixtures · 2 fuzz targets (counted by `kit readme`)
+29 tests · 9 PHP fixtures · 2 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

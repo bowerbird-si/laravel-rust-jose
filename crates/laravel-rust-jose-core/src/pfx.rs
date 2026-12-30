@@ -7,6 +7,9 @@ fn next<'a>(input: &mut &'a [u8]) -> Result<(u8, &'a [u8])> {
         0..=127 => usize::from(size),
         129 | 130 => {
             let (bytes, tail) = rest.split_at_checked(usize::from(size - 128)).ok_or(Error::Key)?;
+            if bytes[0] == 0 || size == 129 && bytes[0] < 128 {
+                return Err(Error::Key);
+            }
             rest = tail;
             bytes.iter().fold(0usize, |a, b| 256 * a + usize::from(*b))
         }
@@ -54,6 +57,9 @@ fn oid(input: &mut &[u8]) -> Result<String> {
 }
 fn integer(input: &mut &[u8]) -> Result<u32> {
     let bytes = take(input, 2)?;
+    if bytes.len() > 1 && bytes[0] == 0 && bytes[1] < 128 {
+        return Err(Error::Key);
+    }
     if bytes.is_empty() || bytes.len() > 4 || bytes[0] >= 128 {
         return Err(Error::Iterations);
     }
@@ -147,11 +153,7 @@ impl Reader<'_> {
                 key_length: n,
             },
         )?);
-        Ok(kryptering::hazmat::aes_cbc::decrypt(
-            content::size(n)?,
-            &key,
-            &[iv, cipher].concat(),
-        )?)
+        content::decrypt_cbc(&key, iv, cipher)
     }
     fn decrypt(&mut self, mut spec: &[u8], cipher: &[u8]) -> Result<Vec<u8>> {
         use cbc::cipher::{BlockModeDecrypt, InnerIvInit, block_padding::Pkcs7};
@@ -167,7 +169,20 @@ impl Reader<'_> {
         }
         let len = match alg.as_str() {
             "1.2.840.113549.1.12.1.3" => {
-                return Ok(pkcs12::decrypt_pbe_sha1_3des(cipher, self.password, salt, count)?);
+                use cbc::cipher::KeyIvInit;
+                let key = Zeroizing::new(pkcs12::derive(
+                    Hash::Sha1,
+                    pkcs12::ID_KEY,
+                    self.password,
+                    salt,
+                    count,
+                    24,
+                )?);
+                let iv = pkcs12::derive(Hash::Sha1, pkcs12::ID_IV, self.password, salt, count, 8)?;
+                return cbc::Decryptor::<des::TdesEde3>::new_from_slices(&key, &iv)
+                    .map_err(|_| Error::Key)?
+                    .decrypt_padded_vec::<Pkcs7>(cipher)
+                    .map_err(|_| Error::Key);
             }
             "1.2.840.113549.1.12.1.6" => 5,
             "1.2.840.113549.1.12.1.5" => 16,
@@ -206,7 +221,29 @@ impl Reader<'_> {
         }
     }
 }
+// Locate SubjectPublicKeyInfo in the signed TBSCertificate. Trust checks stay with the caller.
+fn certificate_spki(cert: &[u8]) -> Result<&[u8]> {
+    let mut certificate = single(cert, 48)?;
+    let mut tbs = take(&mut certificate, 48)?;
+    take(&mut certificate, 48)?;
+    single(certificate, 3)?;
+    if tbs.first() == Some(&160) {
+        take(&mut tbs, 160)?;
+    }
+    take(&mut tbs, 2)?;
+    for _ in 0..4 {
+        take(&mut tbs, 48)?;
+    }
+    let start = tbs;
+    take(&mut tbs, 48)?;
+    Ok(&start[..start.len() - tbs.len()])
+}
 impl Key {
+    fn store_key(der: &[u8], kid: &str, alg: &str) -> Result<Self> {
+        use pkcs8::der::Decode;
+        pkcs8::PrivateKeyInfoRef::from_der(der).map_err(|_| Error::Key)?;
+        Self::parse_key(der, kid, alg)
+    }
     /// Authenticate a PKCS#12 store and import its key and optional matching leaf certificate DER.
     pub fn pkcs12(input: &[u8], password: &str, kid: &str, alg: &str) -> Result<(Self, Option<Vec<u8>>)> {
         if input.len() > 65536 || password.len() > 1024 || password.contains('\0') {
@@ -241,12 +278,12 @@ impl Key {
                         certs.push(single(single(cert, 160)?, 4)?.to_vec());
                     }
                     "1.2.840.113549.1.12.10.1.1" if key.is_none() => {
-                        key = Some(Self::parse_key(value, kid, alg)?)
+                        key = Some(Self::store_key(value, kid, alg)?)
                     }
                     "1.2.840.113549.1.12.10.1.2" if key.is_none() => {
                         let mut enc = single(value, 48)?;
                         let der = Zeroizing::new(reader.decrypt(take(&mut enc, 48)?, single(enc, 4)?)?);
-                        key = Some(Self::parse_key(&der, kid, alg)?);
+                        key = Some(Self::store_key(&der, kid, alg)?);
                     }
                     _ => return Err(Error::Key),
                 }
@@ -261,8 +298,11 @@ impl Key {
         }
         let expected = key.thumbprint()?;
         for cert in certs {
-            let public = jwk::public_jwk_from_certificate_der(&cert)?;
-            let id = jwk::thumbprint::thumbprint_sha256(&public)?;
+            let spki = certificate_spki(&cert)?;
+            let Ok(public) = Self::parse_key(spki, kid, alg) else {
+                continue;
+            };
+            let id = public.thumbprint()?;
             if bool::from(expected.as_bytes().ct_eq(id.as_bytes())) {
                 return Ok((key, Some(cert)));
             }

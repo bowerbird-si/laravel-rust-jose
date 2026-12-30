@@ -1,5 +1,20 @@
 use super::*;
 use jwe::{JweDecryptOptions, JweEncryptOptions, general, json as flat};
+impl Key {
+    fn password(&self, write: bool) -> Result<Password> {
+        let op = if write { "wrapKey" } else { "unwrapKey" };
+        if self
+            .jwk
+            .key_ops
+            .as_ref()
+            .is_some_and(|ops| !ops.iter().any(|item| item == op))
+        {
+            return Err(Error::Key);
+        }
+        let bytes = zeroize::Zeroizing::new(base64url::decode(self.jwk.k.as_deref().ok_or(Error::Key)?)?);
+        Ok(Password::from_bytes(&bytes))
+    }
+}
 impl Limits {
     /// Encrypt using the algorithm pinned to each JWK.
     pub fn encrypt(
@@ -24,11 +39,16 @@ impl Limits {
             return Err(Error::Key);
         }
         let enc = content.parse::<JweEncryption>()?;
+        if aad.is_some_and(<[u8]>::is_empty) {
+            return Err(Error::Token);
+        }
         if format == Format::General
+            && keys.len() > 1
             && (keys
                 .iter()
                 .any(|k| k.alg.starts_with("PBES2") || k.alg != first.alg)
-                || keys.len() > 1 && (first.alg.starts_with("ECDH-") || first.alg.ends_with("GCMKW")))
+                || first.alg.starts_with("ECDH-")
+                || first.alg.ends_with("GCMKW"))
         {
             return self.mixed(data, keys, content, aad);
         }
@@ -46,6 +66,21 @@ impl Limits {
                 .output(general::encrypt_general_with_jwks_options(&h, &refs, data, enc, &opts)?.to_json()?);
         }
         h.kid = first.jwk.kid.clone();
+        if first.alg.starts_with("PBES2-") {
+            if self.iterations < 1000 {
+                return Err(Error::Iterations);
+            }
+            opts = opts.with_pbes2_iterations(self.iterations.min(8192));
+            let msg = flat::encrypt_flattened_with_password_header_options(
+                &first.password(true)?,
+                h,
+                data,
+                first.alg.parse()?,
+                enc,
+                &opts,
+            )?;
+            return self.serialize(&msg, format);
+        }
         let msg = flat::encrypt_flattened_with_jwk_header_options(&first.jwk, h, data, enc, &opts)?;
         self.serialize(&msg, format)
     }
@@ -121,6 +156,9 @@ impl Limits {
             return Err(Error::Token);
         }
         let h = json::protected(d["protected"].as_str().ok_or(Error::Token)?, false)?;
+        if h["epk"].get("d").is_some() || d["header"]["epk"].get("d").is_some() {
+            return Err(Error::Token);
+        }
         if let Some(extra) = d.get("header") {
             let names = extra.as_object().ok_or(Error::Token)?;
             if names.is_empty()
@@ -193,6 +231,20 @@ impl Limits {
             .with_max_plaintext(self.plaintext);
         if let Some(a) = aad {
             opts = opts.with_external_aad(a)
+        }
+        if key.alg.starts_with("PBES2-") {
+            if h.get("p2c")
+                .and_then(Value::as_u64)
+                .is_none_or(|n| n < 1000 || n > u64::from(self.iterations))
+            {
+                return Err(Error::Iterations);
+            }
+            opts = opts.with_pbes2_max_iterations(self.iterations);
+            return Ok(flat::decrypt_flattened_with_password_options(
+                &key.password(false)?,
+                &msg,
+                &opts,
+            )?);
         }
         Ok(flat::decrypt_flattened_with_jwk_options(&key.jwk, &msg, &opts)?)
     }

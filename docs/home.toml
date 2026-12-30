@@ -1,6 +1,6 @@
 tagline = "Sign, verify and encrypt tokens in Laravel for Rust."
 lead = "Exchange signed or encrypted data with another service. Bind every key to one algorithm, check JWT claims and rotate keys without breaking the tokens already issued."
-install = "cargo add laravel-rust-jose@0.1.0"
+install = "cargo add laravel-rust-jose@0.2.0"
 
 [[feature]]
 title = "Signed tokens"

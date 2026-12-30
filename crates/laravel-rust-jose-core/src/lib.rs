@@ -117,8 +117,11 @@ impl Key {
             }
             _ => false,
         };
-        if alg == "Ed448" && analyze::small_ed448(base64url::decode(jwk.x.as_deref().ok_or(Error::Key)?)?) {
-            return Err(Error::Key);
+        if alg == "Ed448" {
+            let x = base64url::decode(jwk.x.as_deref().ok_or(Error::Key)?)?;
+            if x.len() != 57 || x[56] & 127 != 0 || analyze::small_ed448(x) {
+                return Err(Error::Key);
+            }
         }
         if !compatible {
             return Err(Error::Key);
@@ -177,7 +180,7 @@ impl Key {
             return Err(Error::Size);
         }
         let v = json::read(text.as_bytes())?;
-        if ["alg", "kid", "use"]
+        if ["alg", "kid", "use", "d"]
             .iter()
             .any(|name| v.get(*name).is_some_and(|v| !v.is_string()))
             || v.get("key_ops")

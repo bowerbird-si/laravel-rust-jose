@@ -102,5 +102,22 @@ pub(super) fn open(
     if !bool::from(mac(auth, aad, &framed)?.ct_eq(tag)) {
         return Err(Error::Token);
     }
-    Ok(aes_cbc::decrypt(size(enc.len())?, enc, &framed)?)
+    decrypt_cbc(enc, iv, body)
+}
+pub(super) fn decrypt_cbc(key: &[u8], iv: &[u8], body: &[u8]) -> Result<Vec<u8>> {
+    use cbc::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
+    macro_rules! decrypt {
+        ($aes:ty) => {
+            cbc::Decryptor::<$aes>::new_from_slices(key, iv)
+                .map_err(|_| Error::Key)?
+                .decrypt_padded_vec::<Pkcs7>(body)
+                .map_err(|_| Error::Token)
+        };
+    }
+    match key.len() {
+        16 => decrypt!(aes::Aes128),
+        24 => decrypt!(aes::Aes192),
+        32 => decrypt!(aes::Aes256),
+        _ => Err(Error::Key),
+    }
 }

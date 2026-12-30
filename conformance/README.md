@@ -35,3 +35,13 @@ The deterministic vectors use the RFC 7517 symmetric keys with RFC 7515 Appendix
 ## Key files
 
 Run `sh conformance/key-files.sh` from the repository root with OpenSSL 3 and its legacy provider. It creates temporary keys, exercises the default and legacy PKCS#12 exports, and removes the files on exit.
+
+## PBES2 exchange
+
+Set `JOSE_TWIN` to an empty private temporary directory shared by both checkouts. Run the following in order, from each package root.
+
+1. Go writes nine messages with `go test -count=1 -run TestPasswordExchange .`.
+2. Rust reads the Go messages and writes its replies with `cargo test -p laravel-rust-jose-core --test coverage password_exchange`.
+3. Go reads those replies with `JOSE_TWIN_READ=yes go test -count=1 -run TestPasswordExchange .`.
+
+Remove the temporary directory after the run. The tests cover all three PBES2 algorithms in compact, flattened and general forms.

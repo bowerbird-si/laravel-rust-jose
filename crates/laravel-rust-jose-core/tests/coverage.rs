@@ -56,6 +56,14 @@ fn files() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let read = |name: &str| std::fs::read(std::path::Path::new(&dir).join(name));
     for (curve, alg) in [("secp256k1", "ES256K"), ("Ed448", "Ed448"), ("X25519", "ECDH-ES")] {
         let a = Key::parse_key(&read(&format!("{curve}.pem"))?, "k", alg)?;
+        if curve != "X25519" {
+            for mode in ["default", "legacy"] {
+                let (loaded, cert) =
+                    Key::pkcs12(&read(&format!("{curve}-{mode}.p12"))?, "example", "k", alg)?;
+                assert!(cert.is_some());
+                assert_eq!(loaded.thumbprint()?, a.thumbprint()?);
+            }
+        }
         let p = Key::parse_key(&read(&format!("{curve}.pub"))?, "k", alg)?;
         assert_eq!(a.thumbprint()?, p.thumbprint()?);
     }
@@ -127,5 +135,41 @@ fn mixed_content() -> Result<()> {
             assert!(l.decrypt(&s, key, i, enc, Some(b"other")).is_err());
         }
     }
+    Ok(())
+}
+
+#[test]
+fn password_exchange() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let l = Limits::default();
+    for alg in ["PBES2-HS256+A128KW", "PBES2-HS384+A192KW", "PBES2-HS512+A256KW"] {
+        let key = Key::secret(b"test password for twins", "pair", alg)?;
+        for (i, format) in [Format::Compact, Format::Flattened, Format::General]
+            .into_iter()
+            .enumerate()
+        {
+            let mut token = l.encrypt(b"pair", &[&key], "A256GCM", format, None)?;
+            if let Some(dir) = std::env::var_os("JOSE_TWIN") {
+                let prefix = std::path::Path::new(&dir).join(format!("{alg}-{i}"));
+                std::fs::write(prefix.with_extension("rust"), token)?;
+                token = std::fs::read_to_string(prefix.with_extension("go"))?;
+            }
+            assert_eq!(l.decrypt(&token, &key, 0, "A256GCM", None)?, b"pair");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn recipient_selection() -> Result<()> {
+    let a = Key::generate("one", "RSA-OAEP-256", 2048)?;
+    let b = Key::generate("one", "RSA-OAEP-256", 2048)?;
+    let other = Key::generate("two", "A256KW", 256)?;
+    let l = Limits::default();
+    let token = l.encrypt(b"pair", &[&a, &other], "A128GCM", Format::General, None)?;
+    assert!(matches!(
+        l.decrypt(&token, &b, 0, "A128GCM", None),
+        Err(Error::Token)
+    ));
+    assert_eq!(l.decrypt(&token, &a, 0, "A128GCM", None)?, b"pair");
     Ok(())
 }

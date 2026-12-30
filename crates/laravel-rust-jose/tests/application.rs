@@ -108,11 +108,27 @@ async fn artisan_key_files() {
     run(&format!("generate-set --kid a --count 2 --output {path}/set"))
         .await
         .assert_successful();
+    let read = || {
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(dir.path().join("set")).unwrap()).unwrap()
+    };
+    let old = read();
+    run(&format!(
+        "rotate --kid next --input {path}/set --output {path}/set --force"
+    ))
+    .await
+    .assert_successful();
+    let next = read();
+    assert_eq!(next["keys"][0]["kid"], "next");
+    assert_eq!(
+        &next["keys"].as_array().unwrap()[1..],
+        old["keys"].as_array().unwrap()
+    );
     run(&format!(
         "rotate --kid b --count 2 --input {path}/set --output {path}/set --force"
     ))
     .await
     .assert_successful();
+    assert_eq!(read()["keys"].as_array().unwrap().len(), 2);
     for op in ["public", "thumbprint", "analyze"] {
         run(&format!("{op} --input {path}/one"))
             .await

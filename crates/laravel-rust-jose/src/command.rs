@@ -17,8 +17,8 @@ macro_rules! command {
             alg: String,
             #[arg(long, default_value_t = 256)]
             bits: usize,
-            #[arg(long, default_value_t = 1)]
-            count: usize,
+            #[arg(long)]
+            count: Option<usize>,
             #[arg(long)]
             force: bool,
         }
@@ -64,13 +64,13 @@ struct Options<'a> {
     kid: &'a str,
     alg: &'a str,
     bits: usize,
-    count: usize,
+    count: Option<usize>,
     output: Option<&'a Path>,
     force: bool,
 }
 impl Options<'_> {
     fn run(&self, op: fn(&Self, &[u8]) -> Result<Option<String>>, data: &[u8]) -> Result<Option<String>> {
-        if data.len() > 1 << 20 || !(1..=128).contains(&self.count) {
+        if data.len() > 1 << 20 || !(1..=128).contains(&self.count.unwrap_or(1)) {
             return Err(Error::Size);
         }
         let result = op(self, data)?;
@@ -105,8 +105,8 @@ impl Options<'_> {
     }
     fn generate_set(&self, _: &[u8]) -> Result<Option<String>> {
         let mut set = Set::default();
-        for i in 1..=self.count {
-            let id = if self.count > 1 {
+        for i in 1..=self.count.unwrap_or(1) {
+            let id = if self.count.unwrap_or(1) > 1 {
                 format!("{}-{i}", self.kid)
             } else {
                 self.kid.into()
@@ -118,7 +118,11 @@ impl Options<'_> {
     }
     fn rotate(&self, data: &[u8]) -> Result<Option<String>> {
         let mut set = Set::import(data, self.alg)?;
-        set.rotate(self.new_key(self.kid)?, self.count)?;
+        let keep = self.count.unwrap_or(set.0.len() + 1);
+        if keep > 128 {
+            return Err(Error::Count);
+        }
+        set.rotate(self.new_key(self.kid)?, keep)?;
         set.save(self.target()?, self.force)?;
         Ok(None)
     }

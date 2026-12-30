@@ -3,7 +3,7 @@
 Install the package for Laravel for Rust 0.7.
 
 ```sh
-cargo add laravel-rust-jose@0.1.0
+cargo add laravel-rust-jose@0.2.0
 ```
 
 This example generates a temporary key, signs a message and verifies it in the same process. It needs no
@@ -88,6 +88,8 @@ artisan jose:rotate --alg ES256K --kid next --count 2 --input set.json --output 
 artisan jose:analyze --input next.json
 artisan jose:load --alg ES256K --kid imported --input key.pem --output imported.json
 ```
+
+Rotation keeps all old keys by default and puts the new key first. Pass `--count` to limit the total, including the new key. At 128 keys, supply a count before rotating again. Without `--force`, the destination file system must support hard links.
 
 File output uses mode 0600 on Unix. Supply `--force` to replace an existing file. The same algorithm applies to all entries during rotation.
 

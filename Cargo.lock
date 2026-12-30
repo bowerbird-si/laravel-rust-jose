@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-jose"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "laravel-rust",
  "laravel-rust-jose-core",
@@ -2244,12 +2244,13 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-jose-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "aes-gcm",
  "cbc",
  "curve25519-dalek",
+ "des",
  "getrandom 0.4.4",
  "hmac",
  "jose-rs",

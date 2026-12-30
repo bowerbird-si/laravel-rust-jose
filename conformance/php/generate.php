@@ -37,10 +37,14 @@ foreach (glob($casesDir . '/*.json') ?: [] as $file) {
     file_put_contents("$outDir/$group.json", json_encode($fixture, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 }
 
-/** @param array<string, mixed> $case */
-function dispatch(array $case): mixed
+
+function dispatch(array $case): array
 {
-    return match ($case['fn']) {
-        default => throw new InvalidArgumentException("unknown fn {$case['fn']}"),
-    };
+    $alg = $case['alg'];
+    $class = 'Jose\\Component\\Signature\\Algorithm\\' . $alg;
+    $key = new Jose\Component\Core\JWK(['kty'=>'oct','k'=>rtrim(strtr(base64_encode(str_repeat('x',64)), '+/', '-_'), '=')]);
+    $manager = new Jose\Component\Core\AlgorithmManager([new $class()]);
+    $jws = (new Jose\Component\Signature\JWSBuilder($manager))->withPayload($case['payload'])->addSignature($key, ['alg'=>$alg])->build();
+    return ['thumbprint'=>$key->thumbprint('sha256'), 'payload'=>$case['payload'], 'alg'=>$alg,
+        'token'=>(new Jose\Component\Signature\Serializer\CompactSerializer())->serialize($jws,0)];
 }

@@ -20,3 +20,14 @@ scripts/kit parity check     # fails if the committed fixtures differ from what 
 ```
 
 Never edit a fixture by hand. The php-parity skill describes cases, diffs and differences from PHP.
+
+## Live exchange
+
+Use a private working directory and restrict output to its owner. The exchange program generates temporary test keys. Its JSON lines contain those keys. Keep them out of source control and logs.
+
+1. Install the locked PHP dependencies in `conformance/php`. Use PHP 8.5 with OpenSSL 3.5, GMP and sodium for the widest algorithm coverage.
+2. Redirect `php conformance/php/exchange.php` to a private file. Review any unavailable algorithms on standard error.
+3. Set `JOSE_EXCHANGE` to that file path for `cargo test --test exchange` or the Go twin's `go test -count=1 -run TestExchange .`.
+4. Redirect the resulting file with suffix `.rust` or `.go` into `php conformance/php/exchange.php verify`. Remove the files after the run.
+
+The deterministic vectors use the RFC 7517 symmetric keys with RFC 7515 Appendix A.1, RFC 7516 Appendix A.3 and RFC 7797 section 4.2. Other cases cover RFC 7518 Appendix C, RFC 7520 section 4.4, RFC 7638 section 3.1 and RFC 8037 Appendix A.

@@ -1,0 +1,99 @@
+{
+    "generated_by": {
+        "generator": "conformance/php/generate.php",
+        "php": "8.4.27",
+        "packages": {
+            "brick/math": "1.0.0",
+            "psr/clock": "1.0.0",
+            "spomky-labs/aes-key-wrap": "7.0.2",
+            "spomky-labs/pki-framework": "1.7.0",
+            "symfony/deprecation-contracts": "v3.8.1",
+            "symfony/polyfill-intl-normalizer": "v1.43.0",
+            "web-token/jwt-library": "5.0.0"
+        }
+    },
+    "group": "jose",
+    "cases": [
+        {
+            "id": "hs256-0",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "",
+                "alg": "HS256",
+                "token": "eyJhbGciOiJIUzI1NiJ9..G7LFI_eo6gxrVWbVZ_O7z8yJrvL_ugOliUIdzSqN7hU"
+            }
+        },
+        {
+            "id": "hs256-1",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "À bientôt 🔑",
+                "alg": "HS256",
+                "token": "eyJhbGciOiJIUzI1NiJ9.w4AgYmllbnTDtHQg8J-UkQ.xFLDbNJpeiAriN9LSZSL0QiXehhmWsNnmTe2HmEhhUc"
+            }
+        },
+        {
+            "id": "hs256-2",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "{\"sub\":\"test\"}",
+                "alg": "HS256",
+                "token": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.m-QtFER1V5HfYiDKO4PrmMO4le9gXR6eCQRQ7pzT6Dk"
+            }
+        },
+        {
+            "id": "hs384-0",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "",
+                "alg": "HS384",
+                "token": "eyJhbGciOiJIUzM4NCJ9..FEgt_EBqX5rVDMa6HzequC6YfC9SblXHHQv7oRH-eoz_VPIc6boKOcniqI5Gcdav"
+            }
+        },
+        {
+            "id": "hs384-1",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "À bientôt 🔑",
+                "alg": "HS384",
+                "token": "eyJhbGciOiJIUzM4NCJ9.w4AgYmllbnTDtHQg8J-UkQ.2GpKcrHz9CRvjFI7zuC07IcujEUtcmzes5xadxSunE0I7YuSo5Fs4VjJLvoWDE3Z"
+            }
+        },
+        {
+            "id": "hs384-2",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "{\"sub\":\"test\"}",
+                "alg": "HS384",
+                "token": "eyJhbGciOiJIUzM4NCJ9.eyJzdWIiOiJ0ZXN0In0.eIxvoFpuJOHNnbTJOdByiDmiU0-A8fBmEVxKlTEnS2ovPZFnyMTHO7LgN2gf2AyY"
+            }
+        },
+        {
+            "id": "hs512-0",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "",
+                "alg": "HS512",
+                "token": "eyJhbGciOiJIUzUxMiJ9..FwrBnrt9vCtzdQcQjmivumE8DQwhgyJW-kv94iSl7U7VY8p0_TivZz0OevNd_FOnSHuVYzbRKBIA4Ihp50hRRw"
+            }
+        },
+        {
+            "id": "hs512-1",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "À bientôt 🔑",
+                "alg": "HS512",
+                "token": "eyJhbGciOiJIUzUxMiJ9.w4AgYmllbnTDtHQg8J-UkQ.JWZtPfEBQk1TWA5E-XoljmIDXchO9kTf9oxOPNhuiVOdnI8fI2IS3KLRScSQhx2WEpCnpWlOn7PP6XLHs7Pzhw"
+            }
+        },
+        {
+            "id": "hs512-2",
+            "out": {
+                "thumbprint": "zibXvkUZXyeGTO22rohoieUNsV3s-qA58CrzzOGCiK0",
+                "payload": "{\"sub\":\"test\"}",
+                "alg": "HS512",
+                "token": "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJ0ZXN0In0.Q3LEjQTsuPLk0-SKkywUXyyf4e5S5jwas0tOAGRI-MbWkwJqOvZtQUp6XbjEsUJR9UYF8AbgN9JhCUuJolmEug"
+            }
+        }
+    ]
+}

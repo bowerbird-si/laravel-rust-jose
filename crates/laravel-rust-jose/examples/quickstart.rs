@@ -1,5 +1,11 @@
-//! Quick start: the README shows this program, and CI builds and runs it.
+//! Sign and verify a message with an ephemeral key.
+use laravel_rust_jose::{Key, Limits, Result, Signing, jwk};
 
-fn main() {
-    println!("laravel-rust-jose {}", laravel_rust_jose::version());
+fn main() -> Result<()> {
+    let key = Key::bind(jwk::generate_symmetric(32)?, "HS256")?;
+    let limits = Limits::default();
+    let token = limits.sign(b"paid", &[&key], &Signing::default())?;
+    let payload = limits.verify(&token, &key, 0, None, None)?;
+    assert_eq!(payload, b"paid");
+    Ok(())
 }

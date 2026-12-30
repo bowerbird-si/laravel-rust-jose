@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "id": "hs256-0",
+      "alg": "HS256",
+      "payload": ""
+    },
+    {
+      "id": "hs256-1",
+      "alg": "HS256",
+      "payload": "À bientôt 🔑"
+    },
+    {
+      "id": "hs256-2",
+      "alg": "HS256",
+      "payload": "{\"sub\":\"test\"}"
+    },
+    {
+      "id": "hs384-0",
+      "alg": "HS384",
+      "payload": ""
+    },
+    {
+      "id": "hs384-1",
+      "alg": "HS384",
+      "payload": "À bientôt 🔑"
+    },
+    {
+      "id": "hs384-2",
+      "alg": "HS384",
+      "payload": "{\"sub\":\"test\"}"
+    },
+    {
+      "id": "hs512-0",
+      "alg": "HS512",
+      "payload": ""
+    },
+    {
+      "id": "hs512-1",
+      "alg": "HS512",
+      "payload": "À bientôt 🔑"
+    },
+    {
+      "id": "hs512-2",
+      "alg": "HS512",
+      "payload": "{\"sub\":\"test\"}"
+    }
+  ]
+}

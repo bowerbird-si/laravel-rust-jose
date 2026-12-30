@@ -6,4 +6,6 @@ Rust port of [`web-token/jwt-library`](https://github.com/web-token/jwt-library)
 | --- | --- |
 | Install the package and use it for the first time | [Getting started](getting-started.md) |
 | Find the Rust equivalent of a PHP call | [Migrating from PHP](migrating-from-php.md) |
+| Decide which keys and claims to trust | [Security](security.md) |
+
 Community package, not affiliated with Laravel.
